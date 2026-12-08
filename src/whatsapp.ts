@@ -345,18 +345,6 @@ export function createBot(config: Config, logger: ConsoleLogger, options: BotOpt
     async function pollAlerts(): Promise<void> {
         try {
             for (const alert of await tox.fetchPendingAlerts()) {
-                if (alert.image) {
-                    try {
-                        const { data, mimetype } = await tox.fetchImage(alert.image)
-                        const sent = await client.message.send(alert.chat_id, { type: 'image', media: data, mimetype })
-                        // The picture goes out alone, so its text is what a reply to it was about (the GTA countdown)
-                        rememberSent(sent.id, `imagen: "${alert.text}"`)
-                        continue
-                    } catch (error) {
-                        // The API could not serve it, or WhatsApp refused it: the text says the same thing.
-                        logger.warn('Could not send an alert image, falling back to its text', { error: String(error) })
-                    }
-                }
                 const { text, mentionJids } = renderMentions({ text: alert.text, mentions: alert.mentions })
                 await client.message.send(alert.chat_id, text, mentionJids.length ? { mentions: mentionJids } : undefined)
             }
