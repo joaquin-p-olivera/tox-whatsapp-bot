@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- The image a proactive alert could carry (`image` on `GET /api/v1/alerts/pending`): it was there for the API's GTA VI countdown card, and the API has dropped the countdown now that the game is out. Alerts go out as text, as they did before it.
+
 ### Fixed
 
 - `!yt` sent its title line and no video: `normalizeReply` rebuilds a reply field by field, and `video` was never added to it, so the id was dropped before the delivery ever saw it and the bot never asked the API for the file. Nothing failed and nothing was logged, which is why it looked like the video had been sent. The tests that cover the sending stub the API out and never went through `normalizeReply`; the ones added here do, for `sendMessage` and for a job's replies, which is how `!yt` answers.
