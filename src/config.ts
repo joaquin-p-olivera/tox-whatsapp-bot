@@ -24,6 +24,9 @@ export interface Config {
     allowPrivateChats: boolean
     /** Personal mode only: the groups where the owner's `.b commands` work. Empty means none (unlike ALLOWED_GROUP_JIDS). */
     personalGroupJids: ReadonlySet<string>
+    /** Personal mode only: the groups bot's own ids. A chat it is in is its business, and the personal mode stays out
+     * of it entirely: no history (it would save every message of the bot a second time, nameless) and no commands. */
+    groupsBotJids: ReadonlySet<string>
     commandPrefixes: readonly string[]
     logLevel: 'trace' | 'debug' | 'info' | 'warn' | 'error'
     /** How often the bot checks the API for proactive alerts (e.g. a !service health change) to send on its own. */
@@ -110,6 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, mode: BotMode =
         authDir: env.AUTH_DIR?.trim() || (mode === 'personal' ? '.auth-personal' : '.auth'),
         allowedGroupJids: new Set(list(env.ALLOWED_GROUP_JIDS)),
         personalGroupJids: new Set(list(env.PERSONAL_GROUP_JIDS)),
+        groupsBotJids: new Set(list(env.GROUPS_BOT_JIDS)),
         allowPrivateChats: parseBoolean('ALLOW_PRIVATE_CHATS', env.ALLOW_PRIVATE_CHATS, false),
         commandPrefixes: list(env.COMMAND_PREFIXES ?? '!,/'),
         logLevel,

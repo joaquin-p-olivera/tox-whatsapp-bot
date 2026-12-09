@@ -13,6 +13,7 @@ export function makeConfig(overrides: Partial<Config> = {}): Config {
         allowedGroupJids: new Set(),
         allowPrivateChats: false,
         personalGroupJids: new Set(),
+        groupsBotJids: new Set(),
         commandPrefixes: ['!', '/'],
         logLevel: 'error',
         alertsPollIntervalMs: 30_000,
