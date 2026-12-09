@@ -911,6 +911,43 @@ test('the groups mode saves what the others say in a group that has history on, 
 })
 
 
+test('a photo with no text is saved as a photo, with the picture, and a reply says what it replies to', async () => {
+    const group = '120363000000000001@g.us'
+    const { handle, apiCalls, historySaved } = setup({ history: [group] })
+
+    await handle(makeMessage({ text: '', media: 'photo', messageId: 'P1', getImage: async () => new Uint8Array([1, 2]) }))
+    await handle(makeMessage({ text: '', media: 'sticker', messageId: 'P2' }))
+    await handle(makeMessage({ text: 'no me la cuentes', messageId: 'P3', replyTo: 'P1' }))
+    await flush()
+
+    assert.deepEqual(apiCalls.map((call) => call.text), ['no me la cuentes']) // media alone is never a command
+    // (the photo is saved once it is downloaded: the order they arrive in does not matter, sent_at does)
+    const saved = [...historySaved].sort((a, b) => a.message_id.localeCompare(b.message_id))
+    assert.deepEqual(saved.map((m) => [m.message_id, m.text, m.media, m.photo, m.reply_to]), [
+        ['P1', '', 'photo', 'AQI=', undefined],
+        ['P2', '', 'sticker', undefined, undefined],
+        ['P3', 'no me la cuentes', undefined, undefined, 'P1']
+    ])
+})
+
+test('personal mode stays out of every chat the groups bot is in: no history and no commands', async () => {
+    const group = '120363000000000001@g.us'
+    const botChat = '59811111111@s.whatsapp.net'
+    const { handle, apiCalls, historySaved } = setup({
+        config: { mode: 'personal', personalGroupJids: new Set([group]), groupsBotJids: new Set(['555@lid', botChat]) },
+        history: [group, botChat],
+        members: [{ userId: '555@lid', aliases: ['555@lid', botChat] }]
+    })
+
+    await handle(own('hola', { chatJid: group, isGroup: true, messageId: 'G1' }))
+    await handle(own('.b dado', { chatJid: group, isGroup: true, messageId: 'G2' }))
+    await handle(own('hola bot', { chatJid: botChat, messageId: 'G3' }))
+    await flush()
+    assert.deepEqual(historySaved, [])
+    assert.deepEqual(apiCalls, [])
+})
+
+
 // --- Censorship (!censura): the bot deletes, the API only keeps the list ---
 
 const CHAT = '120363000000000001@g.us'

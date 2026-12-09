@@ -41,6 +41,8 @@ export interface ToxQuoted {
     user_id?: string
     /** True when the bot itself wrote it. */
     is_bot?: boolean
+    /** WhatsApp's id of it: the API finds its photo in the saved history by it. */
+    message_id?: string
 }
 
 export interface ToxReply {
@@ -111,10 +113,19 @@ export interface ToxHistoryMessage {
     message_id: string
     sender_id: string
     sender_name?: string
+    /** Empty for a photo (or any media) sent without a caption. */
     text: string
     /** ISO 8601 */
     sent_at: string
+    /** What the message carried besides its text. */
+    media?: MediaKind
+    /** The photo itself, base64: the API keeps it small so Claude can look at it. */
+    photo?: string
+    /** WhatsApp's id of the message it replies to. */
+    reply_to?: string
 }
+
+export type MediaKind = 'photo' | 'sticker' | 'video' | 'gif' | 'audio' | 'document'
 
 export class ToxApiError extends Error {}
 

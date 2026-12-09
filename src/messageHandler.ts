@@ -1,5 +1,5 @@
 import type { Config } from './config.ts'
-import { ToxApiError, type ToxAudio, type ToxClient, type ToxHistoryMessage, type ToxImage, type ToxParticipant, type ToxQuoted, type ToxReply, type ToxSticker, type ToxVideo } from './toxClient.ts'
+import { ToxApiError, type MediaKind, type ToxAudio, type ToxClient, type ToxHistoryMessage, type ToxImage, type ToxParticipant, type ToxQuoted, type ToxReply, type ToxSticker, type ToxVideo } from './toxClient.ts'
 
 /** A chat message, normalised so this module knows nothing about the WhatsApp library. */
 export interface ChatMessage {
@@ -8,7 +8,12 @@ export interface ChatMessage {
     /** The sender's alternate addressing (phone number <-> LID), when WhatsApp shares it. */
     senderAltJid?: string
     senderName?: string
+    /** Empty for a photo, sticker, video or voice note sent with no text: those only ever go to the saved history. */
     text: string
+    /** What the message carries besides text. */
+    media?: MediaKind
+    /** WhatsApp's id of the message this one replies to, whatever that one was. */
+    replyTo?: string
     /** JIDs the sender tagged with @ in the message (as WhatsApp reports them). */
     mentionedJids?: string[]
     isGroup: boolean
@@ -19,7 +24,7 @@ export interface ChatMessage {
     /** The chat's alternate addressing (phone number <-> LID, private chats), when WhatsApp shares it. */
     chatAltJid?: string
     /** The text message this one replies to, and who wrote it (!claude hands it to Claude along with the question). */
-    quoted?: { text: string; senderJid?: string }
+    quoted?: { text: string; senderJid?: string; messageId?: string }
     /** Opaque handle the sender uses to quote the original message. */
     quoteRef: unknown
     /** Downloads the picture this message carries or replies to (undefined when there is none or it is too big). Only
@@ -167,11 +172,12 @@ function tagsBot(message: ChatMessage, selfJids: Set<string>): boolean {
 }
 
 /** The replied-to message for the API. In the personal mode the own account is the owner, not the bot. */
-function quotedOf(quoted: { text: string; senderJid?: string }, selfJids: Set<string>, personal: boolean): ToxQuoted {
+function quotedOf(quoted: NonNullable<ChatMessage['quoted']>, selfJids: Set<string>, personal: boolean): ToxQuoted {
     const id = quoted.senderJid ? stripDevice(quoted.senderJid) : undefined
     return {
         text: quoted.text,
         ...(id ? { user_id: id } : {}),
+        ...(quoted.messageId ? { message_id: quoted.messageId } : {}),
         ...(!personal && id && selfJids.has(id) ? { is_bot: true } : {})
     }
 }
@@ -334,6 +340,30 @@ export function createMessageHandler({ config, tox, sendText, sendAudio, sendSti
         return [message.chatJid, message.chatAltJid].some((id) => !!id && historyChats.has(id))
     }
 
+    // --- Personal mode: a chat the groups bot is in belongs to it (GROUPS_BOT_JIDS) ---
+    const GROUPS_BOT_REFRESH_MS = 10 * 60_000
+    const groupsBotIn = new Map<string, { present: boolean; at: number }>()
+
+    /** Whether the groups bot's account is in this chat: a private chat with it, or a group it is a member of (read
+     * from WhatsApp at most every GROUPS_BOT_REFRESH_MS per group). A roster that can't be read counts as "no". */
+    async function groupsBotIsIn(message: ChatMessage): Promise<boolean> {
+        const bot = config.groupsBotJids
+        if (bot.size === 0) return false
+        if (!message.isGroup) return [message.chatJid, message.chatAltJid].some((id) => !!id && bot.has(stripDevice(id)))
+        const known = groupsBotIn.get(message.chatJid)
+        if (known && Date.now() - known.at <= GROUPS_BOT_REFRESH_MS) return known.present
+        if (!getGroupMembers) return false
+        try {
+            const members = await getGroupMembers(message.chatJid)
+            const present = members.some((member) => [member.userId, ...member.aliases].some((id) => bot.has(stripDevice(id))))
+            groupsBotIn.set(message.chatJid, { present, at: Date.now() })
+            return present
+        } catch (error) {
+            logger.warn('Could not read the members of a group', { chat: message.chatJid, error: String(error) })
+            return false
+        }
+    }
+
     // --- Away: who said they are afk. Groups mode only, like everything else the API answers for somebody. ---
     // A chat with the history off forwards commands and nothing else, so without this list the away person could
     // never be told about there, nor noticed coming back. Polled like the two lists below it, and only used to
@@ -416,7 +446,7 @@ export function createMessageHandler({ config, tox, sendText, sendAudio, sendSti
 
     async function saveIfWanted(message: ChatMessage, selfIds: string[]): Promise<void> {
         const text = message.text.trim()
-        if (!text || !message.messageId || !tox.fetchHistoryChats || !tox.saveHistory) return
+        if ((!text && !message.media) || !message.messageId || !tox.fetchHistoryChats || !tox.saveHistory) return
         // A command is not conversation (".b res", "!claude ...")
         if (personal ? text.toLowerCase().startsWith(PERSONAL_PREFIX) : startsWithPrefix(text)) return
         if (message.fromMe) {
@@ -427,6 +457,7 @@ export function createMessageHandler({ config, tox, sendText, sendAudio, sendSti
         await refreshHistoryChats()
         const chatId = [message.chatJid, message.chatAltJid].find((id) => id && historyChats.has(id))
         if (!chatId) return
+        if (personal && (await groupsBotIsIn(message))) return
 
         const sender = message.fromMe ? (selfIds.find((id) => id.endsWith('@lid')) ?? selfIds[0]) : stripDevice(message.senderJid)
         if (!sender) return
@@ -436,7 +467,14 @@ export function createMessageHandler({ config, tox, sendText, sendAudio, sendSti
             sender_id: sender,
             sender_name: message.senderName ?? (message.fromMe ? 'Yo' : undefined),
             text: message.text,
-            sent_at: new Date(message.sentAtMs ?? Date.now()).toISOString()
+            sent_at: new Date(message.sentAtMs ?? Date.now()).toISOString(),
+            ...(message.media ? { media: message.media } : {}),
+            ...(message.replyTo ? { reply_to: message.replyTo } : {})
+        }
+        // The photo itself, so Claude can see it: only the message's own (getImage would fall back to a quoted one)
+        if (message.media === 'photo') {
+            const photo = await loadImage(message)
+            if (photo) entry.photo = Buffer.from(photo).toString('base64')
         }
         await tox.saveHistory([entry])
     }
@@ -471,6 +509,10 @@ export function createMessageHandler({ config, tox, sendText, sendAudio, sendSti
             // Only what the owner types, as ".b <command>", in a private chat or in a group they listed: nothing else
             // ever reaches the API.
             if (!message.fromMe || !text.toLowerCase().startsWith(PERSONAL_PREFIX)) return
+            if (await groupsBotIsIn(message)) {
+                logger.info('Ignoring a command from a chat the groups bot is in (GROUPS_BOT_JIDS)', { chat: message.chatJid })
+                return
+            }
             if (message.isGroup) {
                 if (!config.personalGroupJids.has(message.chatJid)) {
                     logger.info('Ignoring a command from a group that is not listed (add it to PERSONAL_GROUP_JIDS)', {

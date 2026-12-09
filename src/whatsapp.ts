@@ -10,7 +10,7 @@ import { createMessageHandler, renderMentions, stripDevice, type ChatMessage, ty
 import { findPrivateLink } from './links.ts'
 import { createPairingController } from './pairing.ts'
 import { describeQuoted, rememberSent } from './sentMedia.ts'
-import { ToxClient } from './toxClient.ts'
+import { ToxClient, type MediaKind } from './toxClient.ts'
 
 export interface BotOptions {
     /** Overrides for WaClient (used by tests to point at the fake server). */
@@ -66,10 +66,36 @@ async function downloadImage(source: Proto.IMessage | WaIncomingMessageEvent): P
     return Buffer.concat(chunks)
 }
 
+/** What a message carries besides text, for the saved history: a photo with no caption is still something said. */
+export function mediaKind(message?: Proto.IMessage | null): MediaKind | undefined {
+    if (!message) return undefined
+    if (message.imageMessage) return 'photo'
+    if (message.stickerMessage) return 'sticker'
+    if (message.videoMessage) return message.videoMessage.gifPlayback ? 'gif' : 'video'
+    if (message.audioMessage) return 'audio'
+    if (message.documentMessage || message.documentWithCaptionMessage) return 'document'
+    return undefined
+}
+
+/** Which message this one replies to. A text keeps that in its own field; a photo, a sticker or a voice note in theirs. */
+function replyContext(message?: Proto.IMessage | null): Proto.IContextInfo | null | undefined {
+    return (
+        message?.extendedTextMessage?.contextInfo ??
+        message?.imageMessage?.contextInfo ??
+        message?.videoMessage?.contextInfo ??
+        message?.stickerMessage?.contextInfo ??
+        message?.audioMessage?.contextInfo ??
+        message?.documentMessage?.contextInfo
+    )
+}
+
 export function toChatMessage(event: WaIncomingMessageEvent): ChatMessage | null {
-    const text = extractText(event.message)
-    if (!text) return null
+    const media = mediaKind(event.message)
+    // A photo, sticker or voice note with no text is not a command, but it is part of the conversation (the history)
+    const text = extractText(event.message) ?? ''
+    if (!text && !media) return null
     const { key } = event
+    const replyTo = replyContext(event.message)?.stanzaId ?? undefined
     const source = imageSource(event.message, event)
     const context = event.message?.extendedTextMessage?.contextInfo
     // A picture or a voice note quotes no text: it says what it was instead, so the API knows what is being answered
@@ -81,6 +107,8 @@ export function toChatMessage(event: WaIncomingMessageEvent): ChatMessage | null
         senderAltJid: key.participantAlt ?? key.remoteJidAlt,
         senderName: event.pushName ?? undefined,
         text,
+        ...(media ? { media } : {}),
+        ...(replyTo ? { replyTo } : {}),
         mentionedJids: [...(event.message?.extendedTextMessage?.contextInfo?.mentionedJid ?? [])],
         isGroup: key.isGroup,
         fromMe: key.fromMe,
@@ -88,7 +116,9 @@ export function toChatMessage(event: WaIncomingMessageEvent): ChatMessage | null
         ...(event.timestampSeconds ? { sentAtMs: event.timestampSeconds * 1000 } : {}),
         ...(key.remoteJidAlt && !key.isGroup ? { chatAltJid: key.remoteJidAlt } : {}),
         // A replied-to message with no text counts too (the bot's own voice notes): replying to one talks to the bot.
-        ...(context?.quotedMessage ? { quoted: { text: quotedText, senderJid: context.participant ?? undefined } } : {}),
+        ...(context?.quotedMessage
+            ? { quoted: { text: quotedText, senderJid: context.participant ?? undefined, messageId: context.stanzaId ?? undefined } }
+            : {}),
         quoteRef: event,
         ...(source ? { getImage: () => downloadImage(source) } : {})
     }

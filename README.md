@@ -97,10 +97,15 @@ The personal instance **never acts on its own**: no alerts (it would otherwise t
 from your number) and no blacklist sweeps. `!recordar` is refused there for the same reason. Groups are ignored
 unless you list them in `PERSONAL_GROUP_JIDS` (comma-separated JIDs; empty = none): type `.b id` in one and the log
 shows the JID it ignored. In a listed group only *your* `.b` messages count, never anyone else's.
+In a chat the groups bot is in (`GROUPS_BOT_JIDS`: its LID and its number) the personal instance does nothing at all,
+no history and no commands: the groups bot already saves that chat, and the personal one used to save every message of
+the bot a second time, as somebody with no name.
 Replies go out from your number, so the other person sees them as yours.
 
-**History.** Both modes forward the *text* of the chats that have history on (`h -on`): everyone's messages in that
-chat, never pictures but their captions yes. The bot only asks the API which chats are on (every 15 s) and sends
+**History.** Both modes forward what is said in the chats that have history on (`h -on`): everyone's messages in that
+chat, with what each one carried (a photo, a sticker, a video, a voice note...) and which message it replies to. A
+photo goes along too, so Claude can see it (the API keeps it small, and only while it is among the chat's latest
+messages); a sticker, a video or a voice note goes as just the kind of thing it was. The bot only asks the API which chats are on (every 15 s) and sends
 nothing for the others; commands and the bot's own answers are never saved. In the groups bot, `!h -on | -off | -status
 | -delete` and `!res` are for the admins (`ADMIN_USER_IDS`, who must also administer the group); from your own number
 they are `.b h ...` and `.b res`. See the API's README.

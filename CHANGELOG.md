@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The saved history gets more than text: a photo, sticker, video, GIF, voice note or document sent with no text is saved as what it was (`media` on `POST /api/v1/history`), a photo with the picture itself (`photo`, so Claude can see it), and every message says which one it replies to (`reply_to`). A quote handed to the API now carries the id of the quoted message too (`quoted.message_id`), which is how the API finds that photo. Before, a photo with no caption was dropped before anything looked at it, and the conversation Claude read had "no me la cuentes" with nothing before it.
+- `GROUPS_BOT_JIDS` (personal mode): the groups bot's own ids. In a chat that account is in, the personal instance does nothing at all, history and commands included. It used to save the groups bot's every message a second time, under the bot's account with no name and with its `> Tox` signature, so Claude read each of its own messages twice, once as somebody else's.
+
+### Changed
+
+- A message of a censored person (`!censura`) is deleted even when it is only a photo, a sticker or a voice note: those never reached the handler before.
+
 ### Removed
 
 - The image a proactive alert could carry (`image` on `GET /api/v1/alerts/pending`): it was there for the API's GTA VI countdown card, and the API has dropped the countdown now that the game is out. Alerts go out as text, as they did before it.
